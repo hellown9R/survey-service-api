@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Survey Widget | Dev Environment</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 0; background-color: #f3f4f6; color: #1f2937; }
+    .header { background: #fff; padding: 20px; border-bottom: 1px solid #e5e7eb; display: flex; justify-content: space-between; align-items: center; }
+    .container { max-width: 800px; margin: 20px auto; padding: 20px; }
+    .card { background: white; padding: 24px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); margin-bottom: 20px; }
+    .controls { display: grid; gap: 15px; background: #f8fafc; padding: 15px; border-radius: 8px; border: 1px solid #e2e8f0; margin-top: 15px; }
+    .control-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    button { background: #2563eb; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 500; }
+    button.secondary { background: #fff; color: #4b5563; border: 1px solid #d1d5db; }
+    input { padding: 8px; border: 1px solid #d1d5db; border-radius: 6px; flex: 1; }
+    label { font-size: 12px; font-weight: 600; color: #64748b; display: block; margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <strong>My SaaS App</strong>
+    <div style="font-size: 14px; color: #6b7280;">Dev Mode</div>
+  </div>
+
+  <div class="container">
+    <div class="card">
+      <h1 style="margin:0 0 10px 0; font-size: 20px;">Widget Debugger</h1>
+      <p style="color: #6b7280; margin:0;">Simulate a client website installing your widget.</p>
+      
+      <div class="controls">
+        <div>
+          <label>ACCOUNT ID (From Dashboard > Install Code)</label>
+          <div class="control-row">
+            <input type="text" id="accountIdInput" placeholder="Paste UUID here..." />
+          </div>
+        </div>
+
+        <div>
+          <label>VISITOR ID (Simulated End User)</label>
+          <div class="control-row">
+            <input type="text" id="userIdInput" value="visitor_001" />
+            <button onclick="reloadWidget()">Reload Widget</button>
+            <button class="secondary" onclick="generateRandomUser()">Random Visitor</button>
+            <button class="secondary" onclick="clearSession()">Reset Session</button>
+          </div>
+        </div>
+      </div>
+      <div id="statusMsg" style="margin-top:10px; color:#059669; font-size:14px; font-family:monospace;"></div>
+      <div id="surveyDebugInfo" style="margin-top:15px; padding:12px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; display:none;">
+        <div style="font-weight:600; color:#0369a1; margin-bottom:8px;">📋 Current Survey</div>
+        <div id="surveyDetails" style="font-size:13px; color:#0c4a6e;"></div>
+      </div>
+    </div>
+
+    <div class="card" style="opacity: 0.5;">
+      <h2>Content Area</h2>
+      <div style="height: 300px; background: #f3f4f6; border-radius: 8px;"></div>
+    </div>
+  </div>
+
+  <script src="/sdk/js/widget.js?v=10"></script>
+  
+  <script>
+    const urlParams = new URLSearchParams(window.location.search);
+    const currentUserId = urlParams.get('userId') || 'visitor_001';
+    const currentAccountId = urlParams.get('accountId') || 'ece33cfd-588f-4d0a-adc7-600f386a3d59'; // Default from .env
+
+    document.getElementById('userIdInput').value = currentUserId;
+    document.getElementById('accountIdInput').value = currentAccountId;
+
+    if (currentAccountId) {
+      setTimeout(() => {
+        if (window.SurveyService) {
+          console.log("Initializing SurveyService...");
+          window.SurveyService.init({
+            apiBase: "http://localhost:8080",
+            userId: currentUserId,
+            accountId: currentAccountId // <--- V10 MULTI-STEP
+          });
+          window.SurveyService.checkAndShowSurvey();
+          document.getElementById('statusMsg').innerText = `✅ Initialized for Account: ${currentAccountId.substring(0,8)}...`;
+
+          // Fetch and display current survey details
+          fetchCurrentSurvey();
+        }
+      }, 500);
+    } else {
+      document.getElementById('statusMsg').innerText = `⚠️ Waiting for Account ID...`;
+    }
+
+    async function fetchCurrentSurvey() {
+      try {
+        const response = await fetch('http://localhost:8080/sdk/get-survey', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            accountId: currentAccountId,
+            userId: currentUserId,
+            url: window.location.href,
+            path: window.location.pathname
+          })
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (data.survey) {
+            const s = data.survey;
+            const debugInfo = document.getElementById('surveyDebugInfo');
+            const details = document.getElementById('surveyDetails');
+
+            details.innerHTML = `
+              <strong>Name:</strong> ${s.name || 'Unnamed'}<br>
+              <strong>ID:</strong> ${s.id}<br>
+              <strong>Trigger:</strong> ${s.trigger_type || 'immediate'}<br>
+              <strong>Frequency:</strong> ${s.frequency || 'once'}<br>
+              <strong>URL Rule:</strong> ${s.url_rule_type || 'all'} ${s.url_rule_value ? `(${s.url_rule_value})` : ''}
+            `;
+            debugInfo.style.display = 'block';
+          }
+        }
+      } catch (err) {
+        console.error('Failed to fetch survey details:', err);
+      }
+    }
+
+    function reloadWidget() { 
+      const accId = document.getElementById('accountIdInput').value;
+      const uId = document.getElementById('userIdInput').value;
+      if (!accId) { alert("Please paste an Account ID first!"); return; }
+      window.location.search = `?userId=${uId}&accountId=${accId}`;
+    }
+
+    function generateRandomUser() { 
+      document.getElementById('userIdInput').value = 'visitor_' + Math.floor(Math.random() * 10000); 
+      reloadWidget(); 
+    }
+    
+    function clearSession() { sessionStorage.clear(); window.location.reload(); }
+  </script>
+</body>
+</html>
